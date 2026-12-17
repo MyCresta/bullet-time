@@ -424,36 +424,55 @@ export class DodgeTracker {
     const torsoLen = Math.hypot(neckRaw.ax - pelvisRaw.ax, neckRaw.y - pelvisRaw.y);
     const anklesVis = lAn.vis > 0.42 && rAn.vis > 0.42 && lAn.y < 0.99 && rAn.y < 0.99;
 
-    // Auto-calibrate scale & center
+    // Auto-calibrate & continuously adapt scale/center when player walks back from laptop to TV!
+    const calBlend = 1 - Math.exp(-1.4 * Math.max(dt, 0.008));
     if (this.mode === 'full-body') {
-      if (anklesVis && torsoLen > 0.1 && shoulderW < 0.62) {
+      if (anklesVis && torsoLen > 0.055 && shoulderW < 0.62) {
         const lowestAnkleY = Math.max(lAn.y, rAn.y);
-        const span = Math.max(0.28, lowestAnkleY - neckRaw.y);
-        const tgtScale = clamp(span / 1.42, 0.2, 0.85);
+        const span = Math.max(0.18, lowestAnkleY - neckRaw.y);
+        const tgtScale = clamp(span / 1.42, 0.13, 0.85);
+        const tgtFloor = clamp(lowestAnkleY, 0.52, 0.98);
         if (!this.cal.initialized) {
           this.cal.normPerMeter = tgtScale;
-          this.cal.floorY = clamp(lowestAnkleY, 0.58, 0.98);
+          this.cal.floorY = tgtFloor;
           this.cal.centerAx = 0;
           this.cal.initialized = true;
+        } else {
+          this.cal.normPerMeter += (tgtScale - this.cal.normPerMeter) * calBlend;
+          this.cal.floorY += (tgtFloor - this.cal.floorY) * calBlend;
         }
-      } else if (!this.cal.initialized && torsoLen > 0.1) {
-        this.cal.normPerMeter = clamp(torsoLen / 0.52, 0.22, 0.78);
-        this.cal.floorY = clamp(pelvisRaw.y + torsoLen * 1.72, 0.72, 0.98);
-        this.cal.centerAx = 0;
-      }
-    } else {
-      if (shoulderW > 0.09 && shoulderW < 0.72) {
-        const tgtScale = clamp(shoulderW / 0.46, 0.2, 1.15);
+      } else if (torsoLen > 0.055) {
+        const tgtScale = clamp(torsoLen / 0.52, 0.14, 0.78);
+        const tgtFloor = clamp(pelvisRaw.y + torsoLen * 1.72, 0.62, 0.98);
         if (!this.cal.initialized) {
           this.cal.normPerMeter = tgtScale;
-          this.cal.neutralNeckY = clamp(neckRaw.y, 0.22, 0.74);
-          this.cal.centerAx = clamp(neckRaw.ax, -0.35, 0.35);
+          this.cal.floorY = tgtFloor;
+          this.cal.centerAx = 0;
+        } else {
+          this.cal.normPerMeter += (tgtScale - this.cal.normPerMeter) * calBlend * 0.5;
+        }
+      }
+    } else {
+      if (shoulderW > 0.05 && shoulderW < 0.72) {
+        const tgtScale = clamp(shoulderW / 0.46, 0.13, 1.15);
+        const tgtNeckY = clamp(neckRaw.y, 0.18, 0.78);
+        const tgtCenterAx = clamp(neckRaw.ax, -0.35, 0.35);
+        if (!this.cal.initialized) {
+          this.cal.normPerMeter = tgtScale;
+          this.cal.neutralNeckY = tgtNeckY;
+          this.cal.centerAx = tgtCenterAx;
           this.cal.initialized = true;
+        } else {
+          // Continuously adapt to walking closer/farther from TV!
+          this.cal.normPerMeter += (tgtScale - this.cal.normPerMeter) * calBlend;
+          if (Math.abs(tgtNeckY - this.cal.neutralNeckY) < 0.14) {
+            this.cal.neutralNeckY += (tgtNeckY - this.cal.neutralNeckY) * calBlend * 0.35;
+          }
         }
       }
     }
 
-    const scale = Math.max(0.18, this.cal.normPerMeter);
+    const scale = Math.max(0.12, this.cal.normPerMeter);
     const mapPt = (p: { ax: number; y: number }) =>
       this.mode === 'full-body'
         ? {
