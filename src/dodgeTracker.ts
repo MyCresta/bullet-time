@@ -37,6 +37,10 @@ export class DodgeTracker {
   private initializing = false;
   private delegate: 'GPU' | 'CPU' = 'GPU';
   private lastVideoTime = -1;
+  private lastInferMs = 0;
+  private hasNewVideoFrame = false;
+  private vfcHandle: number | null = null;
+  private slowGpuFrames = 0;
   private lastTs = 0;
   private consecutiveErrors = 0;
 
@@ -143,7 +147,8 @@ export class DodgeTracker {
         });
       };
 
-      if (forceCpu) {
+      const isFirefox = /firefox/i.test(navigator.userAgent);
+      if (forceCpu || isFirefox) {
         this.landmarker = await build('CPU');
       } else {
         try {
@@ -153,6 +158,7 @@ export class DodgeTracker {
         }
       }
       this.consecutiveErrors = 0;
+      this.slowGpuFrames = 0;
       this.state.error = null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -181,7 +187,7 @@ export class DodgeTracker {
         video: {
           width: { ideal: 640 },
           height: { ideal: 360 },
-          frameRate: { ideal: 60, min: 30 },
+          frameRate: { ideal: 60 },
           facingMode: 'user',
         },
         audio: false,
@@ -192,6 +198,7 @@ export class DodgeTracker {
       videoEl.playsInline = true;
       videoEl.muted = true;
       await videoEl.play();
+      this.startVideoFramePump(videoEl);
       this.state.cameraActive = true;
 
       await this.ensureModelLoaded();
@@ -207,7 +214,42 @@ export class DodgeTracker {
     }
   }
 
+  private startVideoFramePump(videoEl: HTMLVideoElement): void {
+    this.stopVideoFramePump();
+    this.hasNewVideoFrame = true;
+    const vAny = videoEl as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+    };
+    if (typeof vAny.requestVideoFrameCallback === 'function') {
+      const onFrame = () => {
+        this.hasNewVideoFrame = true;
+        if (this.videoEl === videoEl && this.stream) {
+          this.vfcHandle = vAny.requestVideoFrameCallback!(onFrame);
+        }
+      };
+      this.vfcHandle = vAny.requestVideoFrameCallback(onFrame);
+    }
+  }
+
+  private stopVideoFramePump(): void {
+    if (this.vfcHandle !== null && this.videoEl) {
+      const vAny = this.videoEl as HTMLVideoElement & {
+        cancelVideoFrameCallback?: (handle: number) => void;
+      };
+      if (typeof vAny.cancelVideoFrameCallback === 'function') {
+        try {
+          vAny.cancelVideoFrameCallback(this.vfcHandle);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.vfcHandle = null;
+    this.hasNewVideoFrame = false;
+  }
+
   public stopWebcam(): void {
+    this.stopVideoFramePump();
     if (this.stream) {
       for (const t of this.stream.getTracks()) t.stop();
       this.stream = null;
@@ -244,14 +286,34 @@ export class DodgeTracker {
     }
 
     const vTime = this.videoEl.currentTime;
-    if (vTime !== this.lastVideoTime) {
+    const usesVfc = this.vfcHandle !== null;
+    const shouldInfer = usesVfc
+      ? this.hasNewVideoFrame || nowMs - this.lastInferMs >= 45
+      : vTime !== this.lastVideoTime || nowMs - this.lastInferMs >= 33;
+
+    if (shouldInfer) {
+      this.hasNewVideoFrame = false;
       this.lastVideoTime = vTime;
+      this.lastInferMs = nowMs;
       const ts = Math.max(this.lastTs + 1, Math.floor(nowMs));
       this.lastTs = ts;
 
       try {
+        const t0 = performance.now();
         const res = this.landmarker.detectForVideo(this.videoEl, ts);
+        const inferMs = performance.now() - t0;
         this.consecutiveErrors = 0;
+
+        if (this.delegate === 'GPU') {
+          if (inferMs > 48) {
+            this.slowGpuFrames += 1;
+            if (this.slowGpuFrames >= 10) {
+              void this.ensureModelLoaded(true);
+            }
+          } else {
+            this.slowGpuFrames = Math.max(0, this.slowGpuFrames - 1);
+          }
+        }
 
         if (res.landmarks && res.landmarks.length > 0) {
           this.processLandmarks(res.landmarks[0], dt);
