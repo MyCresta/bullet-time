@@ -78,8 +78,10 @@ export class MatrixScene {
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    const cw = Math.max(1, container.clientWidth);
+    const ch = Math.max(1, container.clientHeight);
+    this.renderer.setPixelRatio(this.getCappedPixelRatio(cw, ch));
+    this.renderer.setSize(cw, ch);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
     container.appendChild(this.renderer.domElement);
@@ -471,13 +473,21 @@ export class MatrixScene {
     this.rainTex.needsUpdate = true;
   }
 
+  private getCappedPixelRatio(w: number, h: number): number {
+    const maxPixels = 1920 * 1080;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const pixels = Math.max(1, w * h * dpr * dpr);
+    return pixels <= maxPixels ? dpr : Math.max(0.5, dpr * Math.sqrt(maxPixels / pixels));
+  }
+
   private handleResize = (): void => {
     const parent = this.renderer.domElement.parentElement;
     if (!parent) return;
-    const w = parent.clientWidth;
+    const w = Math.max(1, parent.clientWidth);
     const h = Math.max(1, parent.clientHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.getCappedPixelRatio(w, h));
     this.renderer.setSize(w, h);
   };
 }
