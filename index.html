@@ -91,6 +91,16 @@
             <span id="setup-cam-msg" class="cam-msg">60fps body tracking</span>
           </div>
 
+          <div class="setup-box main-mode-box">
+            <div class="segmented" id="mode-toggle">
+              <button data-mode="upper-body" class="seg-btn active">💺 Upper Body / Desk</button>
+              <button data-mode="full-body" class="seg-btn">🧍 Standing Full Body</button>
+            </div>
+            <div id="mode-hint" class="box-hint">
+              Lean left/right &amp; duck to weave around bullets!
+            </div>
+          </div>
+
           <button id="btn-start" class="enter-btn">ENTER THE MATRIX</button>
 
           <div id="hands-up-setup" class="hands-up-bar hidden">
@@ -99,19 +109,8 @@
           </div>
 
           <details class="options-drawer">
-            <summary class="options-summary">⚙️ Options (Play Style &amp; Keyboard)</summary>
+            <summary class="options-summary">⚙️ Options (Keyboard Fallback)</summary>
             <div class="setup-grid">
-              <div class="setup-box">
-                <label class="box-label">PLAY STYLE</label>
-                <div class="segmented" id="mode-toggle">
-                  <button data-mode="upper-body" class="seg-btn active">💺 Desk / Upper Body</button>
-                  <button data-mode="full-body" class="seg-btn">🧍 Standing Full Body</button>
-                </div>
-                <div id="mode-hint" class="box-hint">
-                  Lean left/right &amp; duck to weave around bullets!
-                </div>
-              </div>
-
               <div class="setup-box">
                 <label class="box-label">INPUT CONTROL</label>
                 <div class="segmented" id="input-toggle">
