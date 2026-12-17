@@ -11,6 +11,7 @@ import {
   type TrackingMode,
   createNeutralNeoPose,
 } from './types';
+import { PlayerLock, visible } from './playerLock';
 
 const LM = {
   NOSE: 0,
@@ -32,12 +33,14 @@ const LM = {
 
 export class DodgeTracker {
   private landmarker: PoseLandmarker | null = null;
+  private readonly player = new PlayerLock();
   private videoEl: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
   private initializing = false;
   private delegate: 'GPU' | 'CPU' = 'GPU';
   private lastVideoTime = -1;
   private lastInferMs = 0;
+  private lastPlayerMs = -Infinity;
   private hasNewVideoFrame = false;
   private vfcHandle: number | null = null;
   private slowGpuFrames = 0;
@@ -118,7 +121,7 @@ export class DodgeTracker {
   public async ensureModelLoaded(forceCpu = false): Promise<void> {
     if ((this.landmarker && !forceCpu) || this.initializing) return;
     this.initializing = true;
-    this.state.statusText = forceCpu ? 'Switching Pose AI to CPU...' : 'Loading 60fps Pose AI...';
+    this.state.statusText = forceCpu ? 'Switching Pose AI to CPU...' : 'Loading Pose AI...';
 
     try {
       if (this.landmarker) {
@@ -140,10 +143,10 @@ export class DodgeTracker {
             delegate: d,
           },
           runningMode: 'VIDEO',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.34,
-          minPosePresenceConfidence: 0.34,
-          minTrackingConfidence: 0.32,
+          numPoses: 2,
+          minPoseDetectionConfidence: 0.32,
+          minPosePresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45,
         });
       };
 
@@ -175,19 +178,18 @@ export class DodgeTracker {
     this.source = 'webcam';
     this.state.source = 'webcam';
     this.state.error = null;
-    this.state.statusText = 'Starting 60fps low-latency camera...';
+    this.state.statusText = 'Starting low-latency camera...';
 
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('Webcam API unavailable in this browser.');
       }
 
-      // 640x360 @ 60fps maximizes framerate & minimizes motion blur for MediaPipe Pose!
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 640 },
           height: { ideal: 360 },
-          frameRate: { ideal: 60 },
+          frameRate: { ideal: 30 },
           facingMode: 'user',
         },
         audio: false,
@@ -198,6 +200,9 @@ export class DodgeTracker {
       videoEl.playsInline = true;
       videoEl.muted = true;
       await videoEl.play();
+
+      // Keep the preview and normalized overlay in the same camera coordinates.
+      videoEl.parentElement!.style.aspectRatio = `${videoEl.videoWidth} / ${videoEl.videoHeight}`;
       this.startVideoFramePump(videoEl);
       this.state.cameraActive = true;
 
@@ -206,8 +211,8 @@ export class DodgeTracker {
       this.state.statusText = 'Matrix link active — weave, duck, and lean to dodge!';
       return true;
     } catch (err) {
+      this.stopWebcam();
       const msg = err instanceof Error ? err.message : String(err);
-      this.state.cameraActive = false;
       this.state.error = msg;
       this.state.statusText = `Camera unavailable: ${msg}`;
       return false;
@@ -216,7 +221,11 @@ export class DodgeTracker {
 
   private startVideoFramePump(videoEl: HTMLVideoElement): void {
     this.stopVideoFramePump();
-    this.hasNewVideoFrame = true;
+    this.player.reset();
+    this.lastPlayerMs = -Infinity;
+    this.lastVideoTime = -1;
+    this.lastInferMs = 0;
+    this.hasNewVideoFrame = false;
     const vAny = videoEl as HTMLVideoElement & {
       requestVideoFrameCallback?: (cb: () => void) => number;
     };
@@ -272,6 +281,7 @@ export class DodgeTracker {
       return this.state;
     }
 
+    if (this.state.personDetected && nowMs - this.lastPlayerMs > 200) this.clearDetection();
     if (
       !this.landmarker ||
       !this.videoEl ||
@@ -288,12 +298,14 @@ export class DodgeTracker {
     const vTime = this.videoEl.currentTime;
     const usesVfc = this.vfcHandle !== null;
     const shouldInfer = usesVfc
-      ? this.hasNewVideoFrame || nowMs - this.lastInferMs >= 45
-      : vTime !== this.lastVideoTime || nowMs - this.lastInferMs >= 33;
+      ? this.hasNewVideoFrame
+      : vTime !== this.lastVideoTime;
 
     if (shouldInfer) {
       this.hasNewVideoFrame = false;
       this.lastVideoTime = vTime;
+      // Filters and velocities run on camera time, independent of display refresh.
+      const frameDt = Math.min(0.15, (nowMs - this.lastInferMs) / 1000);
       this.lastInferMs = nowMs;
       const ts = Math.max(this.lastTs + 1, Math.floor(nowMs));
       this.lastTs = ts;
@@ -316,14 +328,12 @@ export class DodgeTracker {
           }
         }
 
-        if (res.landmarks && res.landmarks.length > 0) {
-          this.processLandmarks(res.landmarks[0], dt);
+        const lms = this.player.select(res.landmarks, nowMs);
+        if (lms) {
+          this.processLandmarks(lms, frameDt);
+          this.lastPlayerMs = nowMs;
         } else {
-          this.state.personDetected = false;
-          this.state.rawMirroredLandmarks = null;
-          this.state.handsOverhead = false;
-          this.state.stopGesture = false;
-          this.state.statusText = 'Step into camera view!';
+          this.clearDetection();
         }
       } catch (err) {
         this.consecutiveErrors += 1;
@@ -337,6 +347,14 @@ export class DodgeTracker {
     this.state.pose = this.pose;
     this.state.hitboxes = this.computeHitboxes(this.pose);
     return this.state;
+  }
+
+  private clearDetection(): void {
+    this.state.personDetected = false;
+    this.state.rawMirroredLandmarks = null;
+    this.state.handsOverhead = false;
+    this.state.stopGesture = false;
+    this.state.statusText = 'Center yourself with both shoulders in view';
   }
 
   private updateKeyboardPose(dt: number): void {
@@ -399,9 +417,6 @@ export class DodgeTracker {
       return { ax: (1 - p.x - 0.5) * aspect, y: p.y, vis: p.visibility ?? 0.9 };
     };
 
-    const nose = pt(LM.NOSE);
-    const lEar = pt(LM.LEFT_EAR);
-    const rEar = pt(LM.RIGHT_EAR);
     const lSh = pt(LM.LEFT_SHOULDER);
     const rSh = pt(LM.RIGHT_SHOULDER);
     const lEl = pt(LM.LEFT_ELBOW);
@@ -415,20 +430,22 @@ export class DodgeTracker {
     const lAn = pt(LM.LEFT_ANKLE);
     const rAn = pt(LM.RIGHT_ANKLE);
 
-    const upperVis = (nose.vis + lSh.vis + rSh.vis) / 3;
-    this.state.personDetected = upperVis > 0.35;
-    if (!this.state.personDetected) return;
+    this.state.personDetected = true;
 
     const neckRaw = { ax: (lSh.ax + rSh.ax) * 0.5, y: (lSh.y + rSh.y) * 0.5 };
     const pelvisRaw = { ax: (lHip.ax + rHip.ax) * 0.5, y: (lHip.y + rHip.y) * 0.5 };
     const shoulderW = Math.hypot(rSh.ax - lSh.ax, rSh.y - lSh.y);
     const torsoLen = Math.hypot(neckRaw.ax - pelvisRaw.ax, neckRaw.y - pelvisRaw.y);
-    const anklesVis = lAn.vis > 0.42 && rAn.vis > 0.42 && lAn.y < 0.99 && rAn.y < 0.99;
+    const anklesVis = visible(lms[LM.LEFT_ANKLE]) && visible(lms[LM.RIGHT_ANKLE]);
+    const hipsVis = visible(lms[LM.LEFT_HIP]) && visible(lms[LM.RIGHT_HIP]);
 
-    // Auto-calibrate & continuously adapt scale/center when player walks back from laptop to TV!
-    const calBlend = 1 - Math.exp(-1.4 * Math.max(dt, 0.008));
+    // Re-estimate scale only while upright. A sustained duck must stay a duck.
+    const calBlend = 1 - Math.exp(-0.35 * dt);
     if (this.mode === 'full-body') {
-      if (anklesVis && torsoLen > 0.055 && shoulderW < 0.62) {
+      const uprightRatio = (Math.max(lAn.y, rAn.y) - neckRaw.y) / torsoLen;
+      const standing = anklesVis && hipsVis && torsoLen > 0.055 && shoulderW < 0.62 &&
+        Math.abs(lAn.y - rAn.y) < 0.045 && uprightRatio > 2.15 && uprightRatio < 3.5;
+      if (standing) {
         const lowestAnkleY = Math.max(lAn.y, rAn.y);
         const span = Math.max(0.18, lowestAnkleY - neckRaw.y);
         const tgtScale = clamp(span / 1.42, 0.13, 0.85);
@@ -442,16 +459,12 @@ export class DodgeTracker {
           this.cal.normPerMeter += (tgtScale - this.cal.normPerMeter) * calBlend;
           this.cal.floorY += (tgtFloor - this.cal.floorY) * calBlend;
         }
-      } else if (torsoLen > 0.055) {
+      } else if (!this.cal.initialized && hipsVis && torsoLen > 0.055) {
         const tgtScale = clamp(torsoLen / 0.52, 0.14, 0.78);
         const tgtFloor = clamp(pelvisRaw.y + torsoLen * 1.72, 0.62, 0.98);
-        if (!this.cal.initialized) {
-          this.cal.normPerMeter = tgtScale;
-          this.cal.floorY = tgtFloor;
-          this.cal.centerAx = 0;
-        } else {
-          this.cal.normPerMeter += (tgtScale - this.cal.normPerMeter) * calBlend * 0.5;
-        }
+        this.cal.normPerMeter = tgtScale;
+        this.cal.floorY = tgtFloor;
+        this.cal.centerAx = 0;
       }
     } else {
       if (shoulderW > 0.05 && shoulderW < 0.72) {
@@ -464,11 +477,7 @@ export class DodgeTracker {
           this.cal.centerAx = tgtCenterAx;
           this.cal.initialized = true;
         } else {
-          // Continuously adapt to walking closer/farther from TV!
           this.cal.normPerMeter += (tgtScale - this.cal.normPerMeter) * calBlend;
-          if (Math.abs(tgtNeckY - this.cal.neutralNeckY) < 0.14) {
-            this.cal.neutralNeckY += (tgtNeckY - this.cal.neutralNeckY) * calBlend * 0.35;
-          }
         }
       }
     }
@@ -486,21 +495,24 @@ export class DodgeTracker {
             y: clamp(1.50 + ((this.cal.neutralNeckY - p.y) / scale) * 1.15, 0.48, 2.55),
           };
 
-    const earMid = { ax: (lEar.ax + rEar.ax) * 0.5, y: (lEar.y + rEar.y) * 0.5 };
-    const headRaw = {
-      ax: nose.ax * 0.55 + earMid.ax * 0.45,
-      y: nose.y * 0.5 + earMid.y * 0.5 - scale * 0.05,
-    };
-
+    const headPoints = [LM.NOSE, LM.LEFT_EAR, LM.RIGHT_EAR]
+      .filter((i) => visible(lms[i]))
+      .map(pt);
     const next = createNeutralNeoPose();
-    next.head = mapPt(headRaw);
+    next.head = this.pose.head;
+    if (headPoints.length) {
+      next.head = mapPt({
+        ax: headPoints.reduce((sum, p) => sum + p.ax, 0) / headPoints.length,
+        y: headPoints.reduce((sum, p) => sum + p.y, 0) / headPoints.length - scale * 0.05,
+      });
+    }
     next.neck = mapPt(neckRaw);
     next.leftShoulder = mapPt(lSh);
     next.rightShoulder = mapPt(rSh);
-    next.leftElbow = mapPt(lEl);
-    next.rightElbow = mapPt(rEl);
-    next.leftWrist = mapPt(lWr);
-    next.rightWrist = mapPt(rWr);
+    next.leftElbow = visible(lms[LM.LEFT_ELBOW]) ? mapPt(lEl) : this.pose.leftElbow;
+    next.rightElbow = visible(lms[LM.RIGHT_ELBOW]) ? mapPt(rEl) : this.pose.rightElbow;
+    next.leftWrist = visible(lms[LM.LEFT_WRIST]) ? mapPt(lWr) : this.pose.leftWrist;
+    next.rightWrist = visible(lms[LM.RIGHT_WRIST]) ? mapPt(rWr) : this.pose.rightWrist;
 
     if (this.mode === 'full-body') {
       next.pelvis = mapPt(pelvisRaw);
@@ -540,7 +552,7 @@ export class DodgeTracker {
     }
 
     // Gesture 1: Hands high overhead -> hands-free start / rematch
-    const wristsVis = lWr.vis > 0.3 && rWr.vis > 0.3;
+    const wristsVis = visible(lms[LM.LEFT_WRIST]) && visible(lms[LM.RIGHT_WRIST]);
     this.state.handsOverhead =
       wristsVis && this.pose.leftWrist.y > this.pose.head.y - 0.03 && this.pose.rightWrist.y > this.pose.head.y - 0.03;
 

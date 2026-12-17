@@ -171,7 +171,7 @@ class BulletTimeApp {
       return;
     }
     this.btnCamSetup.disabled = true;
-    this.btnCamSetup.textContent = 'Starting 60fps Cam...';
+    this.btnCamSetup.textContent = 'Starting Camera...';
     const ok = await this.tracker.startWebcam(this.videoEl);
     this.btnCamSetup.disabled = false;
     this.syncUI();
@@ -377,7 +377,7 @@ class BulletTimeApp {
 
       // Hands-free overhead raise to Start / Rematch (with grace cooldown after Game Over!)
       this.handsUpCooldown = Math.max(0, this.handsUpCooldown - rawDt);
-      if ((this.phase === 'menu' || this.phase === 'gameover') && state.cameraActive && state.personDetected && this.handsUpCooldown <= 0) {
+      if ((this.phase === 'menu' || this.phase === 'gameover') && state.cameraActive && this.handsUpCooldown <= 0) {
         this.handsUpSec = state.handsOverhead
           ? Math.min(1.2, this.handsUpSec + rawDt)
           : Math.max(0, this.handsUpSec - rawDt * 2.2);

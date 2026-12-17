@@ -1,6 +1,6 @@
 # BULLET TIME! 🕶️⚡
 
-A Matrix-inspired 3D slow-motion bullet dodger powered by **Three.js** and local 60fps **MediaPipe Pose** webcam tracking.
+A Matrix-inspired 3D slow-motion bullet dodger powered by **Three.js** and local **MediaPipe Pose** webcam tracking.
 
 **Play Live:** https://mycresta.github.io/bullet-time/
 
