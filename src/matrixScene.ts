@@ -25,6 +25,8 @@ interface RippleRing {
 }
 
 const NEO_SEGMENTS: Array<[keyof NeoBodyPose, keyof NeoBodyPose, number]> = [
+  ['neck', 'head', 0.075],
+  ['leftHip', 'rightHip', 0.095],
   ['pelvis', 'chest', 0.16],
   ['chest', 'neck', 0.155],
   ['leftShoulder', 'rightShoulder', 0.105],
@@ -262,7 +264,7 @@ export class MatrixScene {
     return { shield };
   }
 
-  public createBullet(uid: number, targetX: number, targetY: number, speedZ: number): IncomingBullet {
+  public createBullet(uid: number, targetX: number, targetY: number, speedZ: number, stagger: number): IncomingBullet {
     const group = new THREE.Group();
 
     const body = new THREE.Mesh(this.bulletBodyGeo, this.bulletMat);
@@ -285,7 +287,7 @@ export class MatrixScene {
     tail.position.z = -0.44;
     group.add(tail);
 
-    const startZ = -22;
+    const startZ = -22 - stagger;
     const startX = (Math.random() - 0.5) * 1.4;
     const startY = 1.6 + (Math.random() - 0.5) * 0.6;
     const flightSec = Math.abs(startZ) / speedZ;
@@ -415,13 +417,13 @@ export class MatrixScene {
 
     // 3. Color each bullet's z=0 aim dot: RED if currently aimed at your body hitbox, GREEN if you're safely clear!
     for (const b of bullets) {
-      if (b.state !== 'flying') {
+      if (b.state !== 'flying' || b.evaluated) {
         b.aimDot.visible = false;
         continue;
       }
       b.aimDot.visible = true;
       const inDanger = hitboxes.some(
-        (hb) => Math.hypot(b.targetX - hb.x, b.targetY - hb.y) <= hb.r + b.radius + 0.04
+        (hb) => Math.hypot(b.targetX - hb.x, b.targetY - hb.y) <= hb.r + b.radius
       );
       const dm = b.aimDot.material as THREE.MeshBasicMaterial;
       dm.color.setHex(inDanger ? 0xff2458 : 0x00ff88);

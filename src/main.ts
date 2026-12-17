@@ -254,46 +254,24 @@ class BulletTimeApp {
     const diff = Math.min(1, this.elapsedPlay / 50);
     const speedZ = 9.5 + diff * 4.2;
 
-    // Smart Agent volley patterns: 1 aimed headshot/chest shot, or 2-3 bullet burst!
-    const pattern = Math.random();
-    const targets: Array<{ x: number; y: number }> = [];
-
-    if (pattern < 0.45 || this.elapsedPlay < 5) {
-      // Single aimed shot straight at Neo's head or chest!
-      const aimHead = Math.random() > 0.4;
-      targets.push({
-        x: clamp((aimHead ? p.head.x : p.chest.x) + (Math.random() - 0.5) * 0.14, -1.25, 1.25),
-        y: clamp((aimHead ? p.head.y : p.chest.y) + (Math.random() - 0.5) * 0.12, 0.72, 1.95),
-      });
-    } else if (pattern < 0.78) {
-      // High Twin Shot — duck underneath OR weave to the side!
-      const cx = clamp(p.head.x, -0.8, 0.8);
-      const y = clamp(p.head.y - 0.05, 1.25, 1.85);
-      targets.push({ x: cx - 0.28, y }, { x: cx + 0.28, y });
-    } else {
-      // Diagonal Agent Sweep (2–3 bullets stepping across so you weave between them!)
-      const dir = Math.random() > 0.5 ? 1 : -1;
-      const baseX = clamp(p.chest.x, -0.7, 0.7);
-      const count = diff > 0.4 ? 3 : 2;
-      for (let i = 0; i < count; i++) {
-        targets.push({
-          x: clamp(baseX + dir * (i - 0.5) * 0.36, -1.35, 1.35),
-          y: clamp(1.15 + i * 0.24, 0.8, 1.92),
-        });
-      }
+    // Snapshot one real hitbox at launch, even at the edge. Never follow a dodge.
+    const pattern = this.elapsedPlay < 5 ? 0 : Math.random();
+    const single = pattern < 0.45;
+    const sweep = pattern >= 0.78;
+    const aimHead = single ? Math.random() > 0.4 : !sweep;
+    const aim = aimHead ? p.head : p.chest;
+    const dir = Math.abs(aim.x) > 1 ? -Math.sign(aim.x) : Math.random() > 0.5 ? 1 : -1;
+    const count = single ? 1 : sweep && diff > 0.4 ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      const x = aim.x + dir * i * 0.38;
+      const y = aim.y + (sweep ? i * 0.22 : 0);
+      this.bullets.push(this.stage.createBullet(this.nextBulletUid++, x, y, speedZ - i * 0.55, i * 2.1));
     }
-
-    targets.forEach((t, idx) => {
-      const b = this.stage.createBullet(this.nextBulletUid++, t.x, t.y, speedZ - idx * 0.55);
-      b.pos.z -= idx * 2.1; // Stagger slightly in depth for dramatic Matrix volley feel!
-      b.mesh.position.copy(b.pos);
-      this.bullets.push(b);
-    });
     this.sfx.playAgentShot();
   }
 
   private triggerTheOneStop(): void {
-    const flying = this.bullets.filter((b) => b.state === 'flying');
+    const flying = this.bullets.filter((b) => b.state === 'flying' && !b.evaluated);
     if (flying.length === 0) return;
 
     this.focus = 0;
@@ -324,7 +302,8 @@ class BulletTimeApp {
   private updateHud(): void {
     this.hudScore.textContent = String(this.score);
     this.hudDodged.textContent = String(this.dodgedCount);
-    this.hudLives.textContent = '🕶️'.repeat(Math.max(0, this.lives)) + '✖️'.repeat(Math.max(0, 3 - this.lives));
+    this.hudLives.textContent = `LIVES ${this.lives} / 3`;
+    this.hudLives.classList.toggle('last-life', this.lives === 1);
 
     const pct = Math.min(100, Math.round(this.focus));
     this.hudFocusFill.style.width = `${pct}%`;
@@ -417,7 +396,7 @@ class BulletTimeApp {
     this.invulnTimer = Math.max(0, this.invulnTimer - rawDt);
 
     // Check "THE ONE" bullet-stop power when Focus == 100%!
-    if (this.focus >= 100 && stopGesture && this.bullets.some((b) => b.state === 'flying' && b.pos.z > -15)) {
+    if (this.focus >= 100 && stopGesture && this.bullets.some((b) => b.state === 'flying' && !b.evaluated && b.pos.z > -15)) {
       this.triggerTheOneStop();
     }
 
@@ -495,19 +474,20 @@ class BulletTimeApp {
       }
 
       // Evaluate HIT / NEO GRAZE / CLEAN DODGE right as the bullet crosses z = 0!
-      if (!b.evaluated && b.pos.z >= -0.08) {
+      if (!b.evaluated && b.pos.z >= 0) {
         b.evaluated = true;
         let minEdgeDist = Infinity;
         for (const hb of hitboxes) {
-          const edgeDist = Math.hypot(b.pos.x - hb.x, b.pos.y - hb.y) - (hb.r + b.radius);
+          const edgeDist = Math.hypot(b.targetX - hb.x, b.targetY - hb.y) - (hb.r + b.radius);
           if (edgeDist < minEdgeDist) minEdgeDist = edgeDist;
         }
 
-        if (minEdgeDist < 0 && this.invulnTimer <= 0) {
+        if (minEdgeDist <= 0) {
           // HIT!
           b.state = 'hit';
           this.stage.removeBullet(b);
           this.bullets.splice(i, 1);
+          if (this.invulnTimer > 0) continue;
           this.lives -= 1;
           this.grazeStreak = 0;
           this.invulnTimer = 1.0;
@@ -515,7 +495,7 @@ class BulletTimeApp {
           this.sfx.playHit();
           this.updateHud();
           this.showCallout(
-            this.lives > 0 ? `${this.lives} LEFT` : 'SYSTEM FAILURE',
+            this.lives > 0 ? `${this.lives} ${this.lives === 1 ? 'LIFE' : 'LIVES'} LEFT` : 'SYSTEM FAILURE',
             'DIRECT HIT!',
             true,
             1.0
@@ -534,12 +514,13 @@ class BulletTimeApp {
           this.score += pts;
           this.focus = Math.min(100, this.focus + 24);
           this.sfx.playNeoGraze(this.grazeStreak);
-          this.showCallout(`+${pts} PTS • +24% FOCUS`, 'NEO GRAZE!', false, 0.85);
+          if (this.invulnTimer <= 0) this.showCallout(`+${pts} PTS • +24% FOCUS`, 'NEO GRAZE!', false, 0.85);
         } else {
           // Clean dodge!
           this.dodgedCount += 1;
           this.score += 50;
           this.focus = Math.min(100, this.focus + 10);
+          if (this.invulnTimer <= 0) this.showCallout('+50 PTS', 'DODGED', false, 0.45);
         }
 
         if (this.score > this.bestScore) {
@@ -557,8 +538,5 @@ class BulletTimeApp {
   }
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
 
 new BulletTimeApp();

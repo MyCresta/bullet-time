@@ -185,13 +185,16 @@ body,
   font-weight: 900;
 }
 
+.lives-pill.last-life { color: #ff657e; border-color: currentColor; }
 .lives-pill {
-  background: var(--glass);
+  color: #67ffb1;
+  font-weight: 900;
+  background: #051813;
   border: 1.5px solid var(--border);
   border-radius: 10px;
   padding: 7px 10px;
-  font-size: 16px;
-  letter-spacing: 2px;
+  font-size: clamp(16px, 2vw, 25px);
+  letter-spacing: 1px;
   white-space: nowrap;
 }
 

@@ -1,3 +1,4 @@
+import { constrainPose } from './poseGeometry';
 import {
   FilesetResolver,
   PoseLandmarker,
@@ -483,38 +484,41 @@ export class DodgeTracker {
     }
 
     const scale = Math.max(0.12, this.cal.normPerMeter);
-    const mapPt = (p: { ax: number; y: number }) =>
-      this.mode === 'full-body'
-        ? {
-            x: clamp((p.ax - this.cal.centerAx) / scale, -1.85, 1.85),
-            y: clamp((this.cal.floorY - p.y) / scale + 0.08, 0.06, 2.55),
-          }
-        : {
-            // Amplify horizontal weave slightly in Desk Mode so leaning feels super agile!
-            x: clamp(((p.ax - this.cal.centerAx) / scale) * 1.45, -1.75, 1.75),
-            y: clamp(1.50 + ((this.cal.neutralNeckY - p.y) / scale) * 1.15, 0.48, 2.55),
-          };
+    // Move the entire skeleton together at the boundary. Desk gain affects travel only.
+    const desk = this.mode === 'upper-body';
+    const neckX = clamp((neckRaw.ax - this.cal.centerAx) / scale * (desk ? 1.45 : 1), -1.75, 1.75);
+    const neckY = clamp(desk
+      ? 1.50 + (this.cal.neutralNeckY - neckRaw.y) / scale * 1.15
+      : (this.cal.floorY - neckRaw.y) / scale + 0.08, 0.64, 2.1);
+    const mapPt = (p: { ax: number; y: number }) => ({
+      x: neckX + (p.ax - neckRaw.ax) / scale,
+      y: Math.max(0.06, neckY + (neckRaw.y - p.y) / scale),
+    });
 
     const headPoints = [LM.NOSE, LM.LEFT_EAR, LM.RIGHT_EAR]
       .filter((i) => visible(lms[i]))
       .map(pt);
     const next = createNeutralNeoPose();
-    next.head = this.pose.head;
+    next.neck = { x: neckX, y: neckY };
+    const relative = (joint: keyof NeoBodyPose, parent: keyof NeoBodyPose) => ({
+      x: next[parent].x + this.pose[joint].x - this.pose[parent].x,
+      y: next[parent].y + this.pose[joint].y - this.pose[parent].y,
+    });
+    next.head = relative('head', 'neck');
     if (headPoints.length) {
       next.head = mapPt({
         ax: headPoints.reduce((sum, p) => sum + p.ax, 0) / headPoints.length,
         y: headPoints.reduce((sum, p) => sum + p.y, 0) / headPoints.length - scale * 0.05,
       });
     }
-    next.neck = mapPt(neckRaw);
     next.leftShoulder = mapPt(lSh);
     next.rightShoulder = mapPt(rSh);
-    next.leftElbow = visible(lms[LM.LEFT_ELBOW]) ? mapPt(lEl) : this.pose.leftElbow;
-    next.rightElbow = visible(lms[LM.RIGHT_ELBOW]) ? mapPt(rEl) : this.pose.rightElbow;
-    next.leftWrist = visible(lms[LM.LEFT_WRIST]) ? mapPt(lWr) : this.pose.leftWrist;
-    next.rightWrist = visible(lms[LM.RIGHT_WRIST]) ? mapPt(rWr) : this.pose.rightWrist;
+    next.leftElbow = visible(lms[LM.LEFT_ELBOW]) ? mapPt(lEl) : relative('leftElbow', 'leftShoulder');
+    next.rightElbow = visible(lms[LM.RIGHT_ELBOW]) ? mapPt(rEl) : relative('rightElbow', 'rightShoulder');
+    next.leftWrist = visible(lms[LM.LEFT_WRIST]) ? mapPt(lWr) : relative('leftWrist', 'leftElbow');
+    next.rightWrist = visible(lms[LM.RIGHT_WRIST]) ? mapPt(rWr) : relative('rightWrist', 'rightElbow');
 
-    if (this.mode === 'full-body') {
+    if (!desk && hipsVis) {
       next.pelvis = mapPt(pelvisRaw);
       next.leftHip = mapPt(lHip);
       next.rightHip = mapPt(rHip);
@@ -534,10 +538,7 @@ export class DodgeTracker {
       next.leftAnkle = { x: swayX - 0.18, y: 0.08 };
       next.rightAnkle = { x: swayX + 0.18, y: 0.08 };
     }
-    next.chest = {
-      x: (next.neck.x + next.pelvis.x) * 0.5,
-      y: next.pelvis.y + (next.neck.y - next.pelvis.y) * 0.58,
-    };
+    constrainPose(next);
 
     // Fast velocity-adaptive smoothing (snappy during quick bullet dodges!)
     for (const k of Object.keys(next) as Array<keyof NeoBodyPose>) {
@@ -550,6 +551,8 @@ export class DodgeTracker {
       c.x += (n.x - c.x) * alpha;
       c.y += (n.y - c.y) * alpha;
     }
+
+    constrainPose(this.pose);
 
     // Gesture 1: Hands high overhead -> hands-free start / rematch
     const wristsVis = visible(lms[LM.LEFT_WRIST]) && visible(lms[LM.RIGHT_WRIST]);
