@@ -77,6 +77,7 @@ class BulletTimeApp {
   private wasSlowMo = false;
   private invulnTimer = 0;
   private handsUpSec = 0;
+  private handsUpCooldown = 0;
   private nextBulletUid = 1;
   private calloutTimeout: number | null = null;
 
@@ -231,6 +232,8 @@ class BulletTimeApp {
     this.goDodged.textContent = String(this.dodgedCount);
     this.goGrazes.textContent = String(this.grazeCount);
     this.goBest.textContent = String(this.bestScore);
+    this.handsUpSec = 0;
+    this.handsUpCooldown = 1.5;
     this.gameoverOverlay.classList.remove('hidden');
   }
 
@@ -372,8 +375,9 @@ class BulletTimeApp {
 
       const state = this.tracker.update(rawDt, nowMs);
 
-      // Hands-free overhead raise to Start / Rematch!
-      if ((this.phase === 'menu' || this.phase === 'gameover') && state.cameraActive && state.personDetected) {
+      // Hands-free overhead raise to Start / Rematch (with grace cooldown after Game Over!)
+      this.handsUpCooldown = Math.max(0, this.handsUpCooldown - rawDt);
+      if ((this.phase === 'menu' || this.phase === 'gameover') && state.cameraActive && state.personDetected && this.handsUpCooldown <= 0) {
         this.handsUpSec = state.handsOverhead
           ? Math.min(1.2, this.handsUpSec + rawDt)
           : Math.max(0, this.handsUpSec - rawDt * 2.2);

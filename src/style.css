@@ -563,3 +563,40 @@ body,
 .go-box strong.emerald {
   color: var(--green);
 }
+
+.quick-cam-row {
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.options-drawer {
+  margin-top: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  background: rgba(2, 12, 8, 0.55);
+  text-align: left;
+  overflow: hidden;
+}
+
+.options-summary {
+  padding: 9px 14px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #6ee7b7;
+  cursor: pointer;
+  list-style: none;
+  text-align: center;
+}
+
+.options-summary::-webkit-details-marker {
+  display: none;
+}
+
+.options-drawer[open] .options-summary {
+  border-bottom: 1px solid rgba(16, 185, 129, 0.2);
+}
+
+.options-drawer .setup-grid {
+  padding: 12px;
+  margin-bottom: 0;
+}

@@ -83,32 +83,12 @@
           <div class="matrix-ribbon">SYSTEM BREACH • ROOFTOP PROTOCOL</div>
           <h1 class="game-title">BULLET TIME</h1>
           <p class="game-sub">
-            Time slows down as Agent rounds close in! Lean, duck, and weave past the red target rings — fill Focus to 100% and raise <strong>both palms</strong> to stop bullets in mid-air!
+            Lean &amp; duck past red target rings in slow-mo — fill Focus to 100% and raise <strong>both palms</strong> to freeze bullets mid-air!
           </p>
 
-          <div class="setup-grid">
-            <div class="setup-box">
-              <label class="box-label">1. INPUT CONTROL</label>
-              <div class="segmented" id="input-toggle">
-                <button data-source="webcam" class="seg-btn active">📷 Webcam Body</button>
-                <button data-source="keyboard" class="seg-btn">⌨️ Keyboard (WASD)</button>
-              </div>
-              <div id="cam-row" class="cam-row">
-                <button id="btn-cam-setup" class="action-btn">📷 Enable Webcam</button>
-                <span id="setup-cam-msg" class="cam-msg">60fps low-latency Pose tracking</span>
-              </div>
-            </div>
-
-            <div class="setup-box">
-              <label class="box-label">2. PLAY STYLE</label>
-              <div class="segmented" id="mode-toggle">
-                <button data-mode="upper-body" class="seg-btn active">💺 Desk / Seated</button>
-                <button data-mode="full-body" class="seg-btn">🧍 Standing Full Body</button>
-              </div>
-              <div id="mode-hint" class="box-hint">
-                Desk Mode: Lean left/right &amp; duck right from your chair!
-              </div>
-            </div>
+          <div id="cam-row" class="cam-row quick-cam-row">
+            <button id="btn-cam-setup" class="action-btn">📷 Enable Webcam</button>
+            <span id="setup-cam-msg" class="cam-msg">60fps body tracking</span>
           </div>
 
           <button id="btn-start" class="enter-btn">ENTER THE MATRIX</button>
@@ -117,6 +97,30 @@
             <div id="hands-up-setup-fill" class="hands-up-fill"></div>
             <span id="hands-up-setup-text">🙌 Hands-free: Raise BOTH hands overhead to start!</span>
           </div>
+
+          <details class="options-drawer">
+            <summary class="options-summary">⚙️ Options (Play Style &amp; Keyboard)</summary>
+            <div class="setup-grid">
+              <div class="setup-box">
+                <label class="box-label">PLAY STYLE</label>
+                <div class="segmented" id="mode-toggle">
+                  <button data-mode="upper-body" class="seg-btn active">💺 Desk / Upper Body</button>
+                  <button data-mode="full-body" class="seg-btn">🧍 Standing Full Body</button>
+                </div>
+                <div id="mode-hint" class="box-hint">
+                  Lean left/right &amp; duck to weave around bullets!
+                </div>
+              </div>
+
+              <div class="setup-box">
+                <label class="box-label">INPUT CONTROL</label>
+                <div class="segmented" id="input-toggle">
+                  <button data-source="webcam" class="seg-btn active">📷 Webcam Body</button>
+                  <button data-source="keyboard" class="seg-btn">⌨️ Keyboard (WASD)</button>
+                </div>
+              </div>
+            </div>
+          </details>
 
           <div class="best-line">Best Score: <strong id="setup-best">0</strong></div>
         </div>
