@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BULLET TIME! — Matrix Slow-Mo Webcam Dodger</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D Three.js Matrix Rooftop Stage -->
+      <div id="stage-container"></div>
+
+      <!-- Slow-Mo Bullet-Time Emerald Vignette -->
+      <div id="slowmo-vignette" class="slowmo-vignette"></div>
+
+      <!-- Top Matrix HUD -->
+      <header id="hud-top" class="hidden">
+        <div class="hud-left">
+          <div class="stat-pill score-pill">
+            <span class="label">SCORE</span>
+            <span id="hud-score" class="value">0</span>
+          </div>
+          <div class="stat-pill">
+            <span class="label">DODGED</span>
+            <span id="hud-dodged" class="value">0</span>
+          </div>
+          <div id="hud-graze-pill" class="stat-pill graze-pill hidden">
+            <span class="value">⚡ GRAZE x2</span>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div class="focus-banner">
+            <div class="focus-top">
+              <span id="hud-time-badge" class="time-badge">1.00× REALTIME</span>
+              <span id="hud-focus-label" class="focus-label">THE ONE FOCUS: 0%</span>
+            </div>
+            <div class="focus-track">
+              <div id="hud-focus-fill" class="focus-fill"></div>
+            </div>
+            <div id="hud-focus-hint" class="focus-hint">
+              Lean &amp; duck away from red rings • Close dodges charge Focus!
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div id="hud-lives" class="lives-pill">🕶️🕶️🕶️</div>
+          <button id="btn-cam-hud" class="icon-btn" title="Toggle Webcam On/Off">📷</button>
+          <button id="btn-recenter-hud" class="icon-btn" title="Recenter Neutral Pose">🎯</button>
+          <button id="btn-mute" class="icon-btn" title="Toggle Sound">🔊</button>
+          <button id="btn-menu" class="icon-btn" title="Return to Setup">⚙️</button>
+        </div>
+      </header>
+
+      <!-- Dramatic Center Matrix Callout -->
+      <div id="center-callout" class="center-callout hidden">
+        <div id="callout-sub" class="callout-sub">NEO GRAZE!</div>
+        <div id="callout-main" class="callout-main">BULLET TIME</div>
+      </div>
+
+      <!-- Webcam Mirror + Skeleton PiP -->
+      <div id="pip-panel" class="pip-panel">
+        <div class="pip-header">
+          <span id="pip-dot" class="status-dot"></span>
+          <span>MATRIX TRACKER</span>
+          <button id="btn-recenter-pip" class="pip-mini-btn">Recenter</button>
+        </div>
+        <div class="pip-video-wrap">
+          <video id="webcam-video" autoplay playsinline muted></video>
+          <canvas id="skel-canvas" width="280" height="210"></canvas>
+          <div id="pip-placeholder" class="pip-placeholder">
+            <span>📷 Camera Off</span>
+          </div>
+        </div>
+        <div id="pip-status" class="pip-status">Enable webcam or choose Keyboard</div>
+      </div>
+
+      <!-- Setup Overlay -->
+      <div id="setup-overlay" class="modal-overlay">
+        <div class="matrix-card">
+          <div class="matrix-ribbon">SYSTEM BREACH • ROOFTOP PROTOCOL</div>
+          <h1 class="game-title">BULLET TIME</h1>
+          <p class="game-sub">
+            Time slows down as Agent rounds close in! Lean, duck, and weave past the red target rings — fill Focus to 100% and raise <strong>both palms</strong> to stop bullets in mid-air!
+          </p>
+
+          <div class="setup-grid">
+            <div class="setup-box">
+              <label class="box-label">1. INPUT CONTROL</label>
+              <div class="segmented" id="input-toggle">
+                <button data-source="webcam" class="seg-btn active">📷 Webcam Body</button>
+                <button data-source="keyboard" class="seg-btn">⌨️ Keyboard (WASD)</button>
+              </div>
+              <div id="cam-row" class="cam-row">
+                <button id="btn-cam-setup" class="action-btn">📷 Enable Webcam</button>
+                <span id="setup-cam-msg" class="cam-msg">60fps low-latency Pose tracking</span>
+              </div>
+            </div>
+
+            <div class="setup-box">
+              <label class="box-label">2. PLAY STYLE</label>
+              <div class="segmented" id="mode-toggle">
+                <button data-mode="upper-body" class="seg-btn active">💺 Desk / Seated</button>
+                <button data-mode="full-body" class="seg-btn">🧍 Standing Full Body</button>
+              </div>
+              <div id="mode-hint" class="box-hint">
+                Desk Mode: Lean left/right &amp; duck right from your chair!
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-start" class="enter-btn">ENTER THE MATRIX</button>
+
+          <div id="hands-up-setup" class="hands-up-bar hidden">
+            <div id="hands-up-setup-fill" class="hands-up-fill"></div>
+            <span id="hands-up-setup-text">🙌 Hands-free: Raise BOTH hands overhead to start!</span>
+          </div>
+
+          <div class="best-line">Best Score: <strong id="setup-best">0</strong></div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="gameover-overlay" class="modal-overlay hidden">
+        <div class="matrix-card">
+          <div class="matrix-ribbon danger">SIGNAL LOST • DISCONNECTED</div>
+          <h2 class="go-title">AGENT HIT</h2>
+          <div class="go-grid">
+            <div class="go-box">
+              <span>SCORE</span>
+              <strong id="go-score">0</strong>
+            </div>
+            <div class="go-box">
+              <span>BULLETS DODGED</span>
+              <strong id="go-dodged">0</strong>
+            </div>
+            <div class="go-box">
+              <span>NEO GRAZES</span>
+              <strong id="go-grazes">0</strong>
+            </div>
+            <div class="go-box">
+              <span>HIGH SCORE</span>
+              <strong id="go-best" class="emerald">0</strong>
+            </div>
+          </div>
+          <button id="btn-rematch" class="enter-btn">RE-ENTER MATRIX</button>
+          <div id="hands-up-go" class="hands-up-bar hidden">
+            <div id="hands-up-go-fill" class="hands-up-fill"></div>
+            <span id="hands-up-go-text">🙌 Raise BOTH hands overhead for instant rematch!</span>
+          </div>
+          <button id="btn-back-setup" class="action-btn" style="margin-top: 10px; width: 100%;">Change Setup</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
